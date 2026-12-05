@@ -1,28 +1,43 @@
-export async function verifyTurnstile(token: string | null, ip?: string | null) {
-  if (!process.env.TURNSTILE_SECRET_KEY) {
-    return true;
+type TurnstileAction = "contact" | "admin_otp";
+
+export async function verifyTurnstile(token: unknown, action: TurnstileAction) {
+  const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
+  const hostnames = (process.env.TURNSTILE_HOSTNAMES ?? "")
+    .split(",")
+    .map((hostname) => hostname.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (!secret || hostnames.length === 0) {
+    return "unavailable";
   }
 
-  if (!token) {
-    return false;
+  if (typeof token !== "string" || !token || token.length > 2048) {
+    return "invalid";
   }
 
-  const formData = new FormData();
-  formData.append("secret", process.env.TURNSTILE_SECRET_KEY);
-  formData.append("response", token);
-
-  if (ip) {
-    formData.append("remoteip", ip);
-  }
-
-  const response = await fetch(
-    "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-    {
+  try {
+    const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST",
-      body: formData,
-    },
-  );
+      body: new URLSearchParams({ secret, response: token }),
+      signal: AbortSignal.timeout(10_000),
+    });
 
-  const result = (await response.json()) as { success?: boolean };
-  return Boolean(result.success);
+    if (!response.ok) {
+      return "unavailable";
+    }
+
+    const result = await response.json();
+    if (
+      result?.success === true &&
+      result.action === action &&
+      typeof result.hostname === "string" &&
+      hostnames.includes(result.hostname.toLowerCase())
+    ) {
+      return "verified";
+    }
+
+    return "invalid";
+  } catch {
+    return "unavailable";
+  }
 }

@@ -2,7 +2,6 @@
 
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import {
@@ -13,7 +12,8 @@ import {
   verifyAdminOtpChallenge,
 } from "@/lib/admin-auth";
 import { sendAdminOtpEmail } from "@/lib/email/provider";
-import { getSupabaseAdminClient, getSupabaseServerClient } from "@/lib/supabase/server";
+import { verifyTurnstile } from "@/lib/security/turnstile";
+import { getSupabaseAdminClient } from "@/lib/supabase/server";
 
 const portfolioAssetsBucket = "portfolio-assets";
 const imageMimeTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
@@ -37,35 +37,6 @@ function failure(error: unknown): AdminActionState {
     message: error instanceof Error ? error.message : "Something went wrong.",
     nonce: Date.now(),
   };
-}
-
-async function getBaseUrl() {
-  const headerStore = await headers();
-  const origin = headerStore.get("origin");
-
-  if (origin) {
-    return origin;
-  }
-
-  if (process.env.NEXT_PUBLIC_SITE_URL) {
-    return process.env.NEXT_PUBLIC_SITE_URL;
-  }
-
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`;
-  }
-
-  return "http://localhost:3000";
-}
-
-async function requireSupabase() {
-  const supabase = await getSupabaseServerClient();
-
-  if (!supabase) {
-    throw new Error("Supabase is not configured.");
-  }
-
-  return supabase;
 }
 
 async function requireAdminSupabase() {
@@ -176,42 +147,17 @@ async function uploadPortfolioAsset({
   return supabase.storage.from(portfolioAssetsBucket).getPublicUrl(path).data.publicUrl;
 }
 
-export async function signIn(formData: FormData) {
-  const email = String(formData.get("email") ?? "").trim();
-  const allowlist = process.env.ADMIN_EMAILS?.split(",").map((item) => item.trim().toLowerCase());
-
-  if (allowlist?.length && !allowlist.includes(email.toLowerCase())) {
-    redirect("/admin?error=not-allowed");
-  }
-
-  const supabase = await requireSupabase();
-
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: {
-      emailRedirectTo: `${await getBaseUrl()}/auth/callback?next=/admin`,
-    },
-  });
-
-  if (error) {
-    if (error.message.toLowerCase().includes("rate limit")) {
-      redirect("/admin?error=rate-limit");
-    }
-
-    redirect("/admin?error=magic-link");
-  }
-
-  redirect("/admin?sent=1");
-}
-
 function getAdminAllowlist() {
-  return process.env.ADMIN_EMAILS?.split(",").map((item) => item.trim().toLowerCase());
+  return (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
 }
 
 function assertAdminEmail(email: string) {
   const allowlist = getAdminAllowlist();
 
-  if (allowlist?.length && !allowlist.includes(email.toLowerCase())) {
+  if (!allowlist.includes(email.toLowerCase())) {
     throw new Error("That email is not in ADMIN_EMAILS.");
   }
 }
@@ -228,6 +174,13 @@ export async function requestAdminOtp(
     }
 
     assertAdminEmail(email);
+
+    const verification = await verifyTurnstile(formData.get("cf-turnstile-response"), "admin_otp");
+    if (verification !== "verified") {
+      throw new Error(verification === "unavailable"
+        ? "Security check unavailable. Please try again later."
+        : "Security check failed. Please try again.");
+    }
 
     const code = createOtpCode();
 

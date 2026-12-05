@@ -6,6 +6,7 @@ import { useFormStatus } from "react-dom";
 
 import type { AdminActionState } from "@/app/admin/actions";
 import { Button } from "@/components/ui/button";
+import { Turnstile, type TurnstileHandle } from "@/components/ui/turnstile";
 
 type AdminAction = (
   prevState: AdminActionState,
@@ -67,7 +68,15 @@ export function AdminOtpLogin({
   disabled?: boolean;
 }) {
   const [email, setEmail] = useState("");
-  const [requestState, requestFormAction] = useActionState(requestAction, idleAdminActionState);
+  const [challengeToken, setChallengeToken] = useState("");
+  const challenge = useRef<TurnstileHandle>(null);
+  const [requestState, requestFormAction] = useActionState(async (prev: AdminActionState, form: FormData) => {
+    try {
+      return await requestAction(prev, form);
+    } finally {
+      challenge.current?.reset();
+    }
+  }, idleAdminActionState);
   const [verifyState, verifyFormAction] = useActionState(verifyAction, idleAdminActionState);
   const canVerify = Boolean(requestState.ok && email.trim());
 
@@ -86,7 +95,9 @@ export function AdminOtpLogin({
             className="admin-input"
           />
         </label>
-        <PendingButton disabled={disabled} pendingLabel="Sending code...">
+        <input type="hidden" name="cf-turnstile-response" value={challengeToken} />
+        <Turnstile ref={challenge} action="admin_otp" theme="dark" onToken={setChallengeToken} />
+        <PendingButton disabled={disabled || !challengeToken} pendingLabel="Sending code...">
           Send email code
         </PendingButton>
       </form>

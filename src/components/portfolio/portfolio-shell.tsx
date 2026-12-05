@@ -19,10 +19,11 @@ import {
 import { motion, useReducedMotion } from "motion/react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Turnstile, type TurnstileHandle } from "@/components/ui/turnstile";
 import type { PortfolioData, Project, VisualMode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -482,9 +483,11 @@ function ProofSection({ data }: { data: PortfolioData; mode: VisualMode }) {
   );
 }
 
-function ContactSection({ data }: { data: PortfolioData; mode: VisualMode }) {
+function ContactSection({ data, mode }: { data: PortfolioData; mode: VisualMode }) {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [toast, setToast] = useState<{ ok: boolean; message: string } | null>(null);
+  const [challengeToken, setChallengeToken] = useState("");
+  const challenge = useRef<TurnstileHandle>(null);
 
   useEffect(() => {
     if (!toast) {
@@ -497,6 +500,10 @@ function ContactSection({ data }: { data: PortfolioData; mode: VisualMode }) {
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!challengeToken || state === "sending") {
+      return;
+    }
+
     setState("sending");
     const form = new FormData(event.currentTarget);
     const currentTarget = event.currentTarget;
@@ -510,25 +517,23 @@ function ContactSection({ data }: { data: PortfolioData; mode: VisualMode }) {
 
       const result = (await response.json()) as {
         ok?: boolean;
-        email?: "sent" | "skipped" | "failed";
+        error?: string;
       };
 
       if (!response.ok || !result.ok) {
-        throw new Error("Contact request failed.");
+        setState("error");
+        setToast({ ok: false, message: result.error ?? "Could not send. Please email me directly." });
+        return;
       }
 
       setState("sent");
-      setToast({
-        ok: true,
-        message:
-          result.email === "sent"
-            ? "Message sent and email notification delivered."
-            : "Message saved in the CMS. Email notifications are not configured yet.",
-      });
+      setToast({ ok: true, message: "Message sent." });
       currentTarget.reset();
     } catch {
       setState("error");
       setToast({ ok: false, message: "Could not send. Please email me directly." });
+    } finally {
+      challenge.current?.reset();
     }
   }
 
@@ -569,7 +574,14 @@ function ContactSection({ data }: { data: PortfolioData; mode: VisualMode }) {
               Message
               <textarea name="message" required rows={6} className="rounded-[1.25rem] border border-[rgb(var(--line))] bg-[rgb(var(--surface-strong)/0.82)] px-4 py-3 font-normal outline-none transition focus:border-[rgb(var(--accent))]" />
             </label>
-            <Button type="submit" disabled={state === "sending"}>
+            <input type="hidden" name="cf-turnstile-response" value={challengeToken} />
+            <Turnstile
+              ref={challenge}
+              action="contact"
+              theme={mode === "kinetic" ? "dark" : "light"}
+              onToken={setChallengeToken}
+            />
+            <Button type="submit" disabled={state === "sending" || !challengeToken}>
               {state === "sending" && <Loader2 className="h-4 w-4 animate-spin" />}
               {state === "sending" ? "Sending..." : "Send message"}
               {state !== "sending" && <Send className="h-4 w-4" />}

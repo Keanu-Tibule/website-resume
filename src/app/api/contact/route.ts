@@ -2,51 +2,49 @@ import { NextResponse } from "next/server";
 
 import { sendContactNotification } from "@/lib/email/provider";
 import { verifyTurnstile } from "@/lib/security/turnstile";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseAdminClient } from "@/lib/supabase/server";
 
-type ContactPayload = {
-  name?: string;
-  email?: string;
-  subject?: string;
-  message?: string;
-  turnstileToken?: string;
-};
+function trimField(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
 
 export async function POST(request: Request) {
-  const payload = (await request.json()) as ContactPayload;
-  const name = payload.name?.trim() ?? "";
-  const email = payload.email?.trim() ?? "";
-  const subject = payload.subject?.trim() ?? "";
-  const message = payload.message?.trim() ?? "";
+  const payload = await request.json().catch(() => null);
+  const name = trimField(payload?.name);
+  const email = trimField(payload?.email);
+  const subject = trimField(payload?.subject);
+  const message = trimField(payload?.message);
 
   if (!name || !email.includes("@") || !subject || message.length < 10) {
     return NextResponse.json({ error: "Invalid contact payload." }, { status: 400 });
   }
 
-  const turnstileOk = await verifyTurnstile(
-    payload.turnstileToken ?? null,
-    request.headers.get("x-forwarded-for"),
-  );
-
-  if (!turnstileOk) {
-    return NextResponse.json({ error: "Spam protection failed." }, { status: 400 });
+  const verification = await verifyTurnstile(payload?.["cf-turnstile-response"], "contact");
+  if (verification !== "verified") {
+    const unavailable = verification === "unavailable";
+    return NextResponse.json({
+      error: unavailable
+        ? "Security check unavailable. Please try again later."
+        : "Security check failed. Please try again.",
+    }, { status: unavailable ? 503 : 403 });
   }
 
-  const supabase = await getSupabaseServerClient();
+  const supabase = getSupabaseAdminClient();
+  if (!supabase) {
+    return NextResponse.json({ error: "Contact form unavailable." }, { status: 503 });
+  }
 
-  if (supabase) {
-    const { error } = await supabase.from("contact_messages").insert({
-      name,
-      email,
-      subject,
-      message,
-      status: "new",
-      source: "portfolio",
-    });
+  const { error } = await supabase.from("contact_messages").insert({
+    name,
+    email,
+    subject,
+    message,
+    status: "new",
+    source: "portfolio",
+  });
 
-    if (error) {
-      return NextResponse.json({ error: "Could not save message." }, { status: 500 });
-    }
+  if (error) {
+    return NextResponse.json({ error: "Could not save message." }, { status: 500 });
   }
 
   const emailResult = await sendContactNotification({ name, email, subject, message });

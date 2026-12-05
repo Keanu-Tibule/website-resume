@@ -31,6 +31,25 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 ## Deploy on Vercel
 
+### Turnstile
+
+The contact form and the admin code request require Turnstile. Set these variables
+for the [Vercel environment](https://vercel.com/docs/environment-variables) you are deploying:
+
+| Variable | Value |
+| --- | --- |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | `0x4AAAAAAGhGYFTA-kNa0E26` |
+| `TURNSTILE_SECRET_KEY` | The matching widget secret from Cloudflare, stored as a Vercel Secret |
+| `TURNSTILE_HOSTNAMES` | `website-resume-git-codex-resume-c-0e025d-keanu-tibules-projects.vercel.app` for Preview or `keanudane.vercel.app` for Production |
+
+Use bare hostnames listed on the widget in Cloudflare. Use the stable branch
+preview for testing. After setting the variables, deploy the rebuild to Preview
+and test both forms. Once that deployment can save contact messages with the
+server-side Supabase service role, apply
+`20261205131758_protect_contact_messages.sql` to the CMS database to remove
+direct public inserts. If the initial schema was applied manually, apply only
+the new migration after verifying the existing schema.
+
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/deployment) for more details.

@@ -73,10 +73,10 @@ export function BrutalistIndex({ projects }: { projects: Project[] }) {
 export function GlassShowcase({ profile, projects }: { profile: Profile; projects: Project[] }) {
   return (
     <div className="glass-opening">
+      <div className="glass-atmosphere" aria-hidden="true">
+        <Image src={glassImage} alt="" fill priority sizes="100vw" />
+      </div>
       <section id="home" className="glass-hero">
-        <div className="glass-atmosphere" aria-hidden="true">
-          <Image src={glassImage} alt="" fill priority sizes="100vw" />
-        </div>
         <div className="glass-intro portfolio-container">
           <h1>{profile.name}</h1>
           <p className="hero-role">{profile.role}</p>

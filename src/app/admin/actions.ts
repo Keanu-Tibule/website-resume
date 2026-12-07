@@ -2,16 +2,22 @@
 
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import {
   clearAdminAuthCookies,
   createOtpCode,
+  hasAdminSessionSecret,
+  isAdminEmail,
   requireAdminSession,
   setAdminOtpChallenge,
   verifyAdminOtpChallenge,
 } from "@/lib/admin-auth";
 import { sendAdminOtpEmail } from "@/lib/email/provider";
+import { isEmail } from "@/lib/security/contact-input";
+import { allowPortfolioRequest, requestClientKey } from "@/lib/security/request-limits";
+import { verifyPortfolioUpload } from "@/lib/security/uploads";
 import { verifyTurnstile } from "@/lib/security/turnstile";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 
@@ -76,13 +82,6 @@ function getUploadFile(formData: FormData, name: string) {
   return value;
 }
 
-function getSafeExtension(file: File) {
-  const fallback = file.type === "application/pdf" ? "pdf" : "bin";
-  const extension = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "");
-
-  return extension || fallback;
-}
-
 function assertAllowedFile(file: File, allowedTypes: string[], maxBytes: number, label: string) {
   if (!allowedTypes.includes(file.type)) {
     throw new Error(`${label} must be ${allowedTypes.includes("application/pdf") ? "a PDF" : "an image"}.`);
@@ -130,9 +129,11 @@ async function uploadPortfolioAsset({
   }
 
   assertAllowedFile(file, allowedTypes, maxBytes, label);
+  const extension = await verifyPortfolioUpload(file);
+  if (!extension) throw new Error(`${label} does not match the selected file type.`);
   await ensurePortfolioAssetsBucket(supabase);
 
-  const path = `${folder}/${Date.now()}-${randomUUID()}.${getSafeExtension(file)}`;
+  const path = `${folder}/${Date.now()}-${randomUUID()}.${extension}`;
   const { error } = await supabase.storage
     .from(portfolioAssetsBucket)
     .upload(path, file, {
@@ -147,33 +148,16 @@ async function uploadPortfolioAsset({
   return supabase.storage.from(portfolioAssetsBucket).getPublicUrl(path).data.publicUrl;
 }
 
-function getAdminAllowlist() {
-  return (process.env.ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-}
-
-function assertAdminEmail(email: string) {
-  const allowlist = getAdminAllowlist();
-
-  if (!allowlist.includes(email.toLowerCase())) {
-    throw new Error("That email is not in ADMIN_EMAILS.");
-  }
-}
-
 export async function requestAdminOtp(
   _prevState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
   try {
-    const email = String(formData.get("email") ?? "").trim();
+    const email = String(formData.get("email") ?? "").trim().toLowerCase();
 
-    if (!email || !email.includes("@")) {
+    if (!isEmail(email)) {
       throw new Error("Enter a valid admin email.");
     }
-
-    assertAdminEmail(email);
 
     const verification = await verifyTurnstile(formData.get("cf-turnstile-response"), "admin_otp");
     if (verification !== "verified") {
@@ -182,12 +166,26 @@ export async function requestAdminOtp(
         : "Security check failed. Please try again.");
     }
 
+    const supabase = getSupabaseAdminClient();
+    if (!supabase || !hasAdminSessionSecret()) throw new Error("Admin sign-in is unavailable.");
+
+    const ipLimit = await allowPortfolioRequest(supabase, "otp-send-ip", requestClientKey(await headers()), 5, 900);
+    if (ipLimit === "unavailable") throw new Error("Admin sign-in is unavailable.");
+    if (ipLimit === "limited") throw new Error("Too many requests. Please try again later.");
+
+    const sent = "If the address is authorized, a code will arrive shortly.";
+    if (!isAdminEmail(email)) return success(sent);
+
+    const emailLimit = await allowPortfolioRequest(supabase, "otp-send-email", email, 3, 900);
+    if (emailLimit === "unavailable") throw new Error("Admin sign-in is unavailable.");
+    if (emailLimit === "limited") return success(sent);
+
     const code = createOtpCode();
 
     await setAdminOtpChallenge(email, code);
     await sendAdminOtpEmail({ email, code });
 
-    return success("Code sent. Check your email and enter it below.");
+    return success(sent);
   } catch (error) {
     return failure(error);
   }
@@ -201,11 +199,11 @@ export async function verifyAdminOtp(
     const email = String(formData.get("email") ?? "").trim();
     const token = String(formData.get("token") ?? "").trim().replace(/\s+/g, "");
 
-    if (!email || !token) {
-      throw new Error("Email and code are required.");
+    if (!isEmail(email) || !/^\d{6}$/.test(token)) {
+      throw new Error("Enter your email and six-digit code.");
     }
 
-    assertAdminEmail(email);
+    if (!isAdminEmail(email)) throw new Error("That code could not be verified.");
 
     const result = await verifyAdminOtpChallenge(email, token);
 

@@ -125,6 +125,8 @@ export function AdminOtpLogin({
               inputMode="numeric"
               autoComplete="one-time-code"
               placeholder="123456"
+              maxLength={6}
+              pattern="[0-9]{6}"
               required
               className="admin-input text-center text-lg font-black tracking-[0.3em]"
             />

@@ -23,6 +23,7 @@ import { BrutalistCover, BrutalistIndex, GlassShowcase } from "@/components/port
 import { Button } from "@/components/ui/button";
 import { Turnstile, type TurnstileHandle } from "@/components/ui/turnstile";
 import { caseStudyHref, defaultVisualMode, parseVisualMode, visualModeStorageKey } from "@/lib/portfolio-theme";
+import { contactLimits } from "@/lib/security/contact-input";
 import type { PortfolioData, Project, VisualMode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -142,11 +143,13 @@ export function PortfolioShell({ data }: { data: PortfolioData }) {
         ) : mode === "editorial" ? (
           <>
             <GlassShowcase profile={data.profile} projects={projects} />
-            <div className="glass-dossier portfolio-container">
-              <TimelineSection data={data} />
-              <SkillsSection data={data} />
+            <div className="glass-archive">
+              <div className="glass-dossier portfolio-container">
+                <TimelineSection data={data} />
+                <SkillsSection data={data} />
+              </div>
+              <ProofSection data={data} />
             </div>
-            <ProofSection data={data} />
           </>
         ) : (
           <>
@@ -192,7 +195,12 @@ function SiteNav({
   return (
     <header ref={headerRef} className="portfolio-header">
       <nav className="portfolio-nav" aria-label="Portfolio">
-        <a className="portfolio-brand" href="#home" aria-label={`${name}, home`}>{name.split(" ")[0]}</a>
+        <div className="portfolio-nav-identity">
+          <a className="portfolio-brand" href="#home" aria-label={`${name}, home`}>{name.split(" ")[0]}</a>
+          <Link className="portfolio-admin-link" href="/admin" aria-label="Open admin" title="Open admin">
+            <Lock size={17} aria-hidden="true" />
+          </Link>
+        </div>
         <div className="portfolio-nav-links">
           {sectionOrder[mode].map((id) => (
             <a key={id} href={`#${id}`}>{sectionLabels[id]}</a>
@@ -226,9 +234,6 @@ function SiteNav({
               ))}
             </div>
           </details>
-          <Link className="portfolio-admin-link" href="/admin" aria-label="Open admin" title="Open admin">
-            <Lock size={17} aria-hidden="true" />
-          </Link>
         </div>
       </nav>
     </header>
@@ -500,7 +505,7 @@ function ContactSection({ data, mode }: { data: PortfolioData; mode: VisualMode 
             <Field label="Subject" name="subject" required />
             <label className="grid gap-2 text-sm font-semibold">
               Message
-              <textarea name="message" required rows={6} className="portfolio-field" />
+              <textarea name="message" required minLength={10} maxLength={contactLimits.message} rows={6} className="portfolio-field" />
             </label>
             <input type="hidden" name="cf-turnstile-response" value={challengeToken} />
             <Turnstile
@@ -544,14 +549,14 @@ function Field({
   required,
 }: {
   label: string;
-  name: string;
+  name: Exclude<keyof typeof contactLimits, "message">;
   type?: string;
   required?: boolean;
 }) {
   return (
     <label className="grid gap-2 text-sm font-semibold">
       {label}
-      <input name={name} type={type} required={required} className="portfolio-field" />
+      <input name={name} type={type} required={required} maxLength={contactLimits[name]} className="portfolio-field" />
     </label>
   );
 }

@@ -21,7 +21,7 @@ import {
 import { AdminActionForm, AdminOtpLogin, PendingButton } from "@/app/admin/form-controls";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { getAdminSession } from "@/lib/admin-auth";
+import { getAdminSession, hasAdminSessionSecret } from "@/lib/admin-auth";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 
 export const metadata = {
@@ -36,7 +36,7 @@ export default async function AdminPage({
   const params = await searchParams;
   const session = await getAdminSession();
   const supabase = getSupabaseAdminClient();
-  const adminReady = Boolean(supabase && process.env.RESEND_API_KEY && process.env.ADMIN_EMAILS);
+  const adminReady = Boolean(supabase && process.env.RESEND_API_KEY && process.env.ADMIN_EMAILS && hasAdminSessionSecret());
   const cms = session && supabase ? await loadCmsData(supabase) : null;
 
   return (
@@ -98,7 +98,7 @@ export default async function AdminPage({
             </h2>
             <p className="mt-3 text-[rgb(var(--muted))]">
               Add NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ADMIN_EMAILS,
-              and RESEND_API_KEY in Vercel to enable custom OTP login and CMS writes.
+              RESEND_API_KEY, and a dedicated ADMIN_SESSION_SECRET (at least 32 characters) in Vercel.
             </p>
           </Card>
         )}
@@ -106,10 +106,9 @@ export default async function AdminPage({
         {!session ? (
           <Card className="max-w-xl">
             <Lock className="mb-6 h-8 w-8 text-[rgb(var(--accent))]" />
-            <h2 className="font-display text-3xl font-black">Admin login</h2>
+            <h2 className="font-display text-3xl font-black">Welcome back Keanu!</h2>
             <p className="mt-3 text-[rgb(var(--muted))]">
-              Request a one-time code with the allowlisted owner email, then enter it here.
-              Your admin session stays active after verification.
+              If you&apos;re not him, don&apos;t even try. The OTP will only send to his email
             </p>
             <AdminOtpLogin
               disabled={!adminReady}

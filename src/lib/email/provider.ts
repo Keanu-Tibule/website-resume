@@ -24,7 +24,7 @@ export async function sendContactNotification(payload: ContactEmailPayload) {
 
   const from = process.env.CONTACT_FROM_EMAIL ?? "Portfolio <onboarding@resend.dev>";
 
-  const { error } = await resend.emails.send({
+  const response = await resend.emails.send({
     from,
     to: process.env.CONTACT_TO_EMAIL,
     replyTo: payload.email,
@@ -36,10 +36,10 @@ export async function sendContactNotification(payload: ContactEmailPayload) {
       "",
       payload.message,
     ].join("\n"),
-  });
+  }).catch(() => null);
 
-  if (error) {
-    console.error("Resend contact notification failed:", error.message);
+  if (!response || response.error) {
+    console.error("Contact notification failed.");
     return { status: "failed" as const };
   }
 
@@ -61,10 +61,10 @@ export async function sendAdminOtpEmail({
 
   const from = process.env.ADMIN_OTP_FROM_EMAIL ?? "Keanu Portfolio <onboarding@resend.dev>";
 
-  const { error } = await resend.emails.send({
+  const response = await resend.emails.send({
     from,
     to: email,
-    subject: `${code} is your portfolio admin code`,
+    subject: "Your portfolio admin code",
     text: [
       "Use this one-time code to sign in to your portfolio admin:",
       "",
@@ -72,9 +72,10 @@ export async function sendAdminOtpEmail({
       "",
       "This code expires in 10 minutes.",
     ].join("\n"),
-  });
+  }).catch(() => null);
 
-  if (error) {
-    throw new Error(error.message);
+  if (!response || response.error) {
+    console.error("Admin code email delivery failed.");
+    throw new Error("Could not send the code. Please try again later.");
   }
 }

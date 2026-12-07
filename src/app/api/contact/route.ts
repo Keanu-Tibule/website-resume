@@ -1,25 +1,21 @@
 import { NextResponse } from "next/server";
 
 import { sendContactNotification } from "@/lib/email/provider";
+import { parseContactInput, readContactBody } from "@/lib/security/contact-input";
+import { allowPortfolioRequest, requestClientKey } from "@/lib/security/request-limits";
 import { verifyTurnstile } from "@/lib/security/turnstile";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 
-function trimField(value: unknown) {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 export async function POST(request: Request) {
-  const payload = await request.json().catch(() => null);
-  const name = trimField(payload?.name);
-  const email = trimField(payload?.email);
-  const subject = trimField(payload?.subject);
-  const message = trimField(payload?.message);
-
-  if (!name || !email.includes("@") || !subject || message.length < 10) {
-    return NextResponse.json({ error: "Invalid contact payload." }, { status: 400 });
+  const body = await readContactBody(request);
+  if ("status" in body) {
+    return NextResponse.json({ error: body.status === 413 ? "Message is too large." : "Invalid contact payload." }, { status: body.status });
   }
+  const fields = parseContactInput(body.payload);
+  if (!fields) return NextResponse.json({ error: "Check the email address and field lengths." }, { status: 400 });
 
-  const verification = await verifyTurnstile(payload?.["cf-turnstile-response"], "contact");
+  const token = (body.payload as Record<string, unknown>)["cf-turnstile-response"];
+  const verification = await verifyTurnstile(token, "contact");
   if (verification !== "verified") {
     const unavailable = verification === "unavailable";
     return NextResponse.json({
@@ -34,11 +30,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Contact form unavailable." }, { status: 503 });
   }
 
+  const limit = await allowPortfolioRequest(supabase, "contact-ip", requestClientKey(request.headers), 5, 900);
+  const total = limit === "allowed" ? await allowPortfolioRequest(supabase, "contact-total", "all", 30, 3600) : limit;
+  if (total === "unavailable") return NextResponse.json({ error: "Contact form unavailable." }, { status: 503 });
+  if (total === "limited") {
+    return NextResponse.json({ error: "Too many messages. Please try again later." }, { status: 429, headers: { "Retry-After": limit === "limited" ? "900" : "3600" } });
+  }
+
   const { error } = await supabase.from("contact_messages").insert({
-    name,
-    email,
-    subject,
-    message,
+    ...fields,
     status: "new",
     source: "portfolio",
   });
@@ -47,7 +47,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Could not save message." }, { status: 500 });
   }
 
-  const emailResult = await sendContactNotification({ name, email, subject, message });
-
-  return NextResponse.json({ ok: true, email: emailResult.status });
+  await sendContactNotification(fields);
+  return NextResponse.json({ ok: true });
 }

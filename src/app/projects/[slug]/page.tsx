@@ -55,7 +55,7 @@ export default async function ProjectPage({
       <header className="case-header">
         <div className="portfolio-container case-width">
           <a className="case-back portfolio-text-link" href={backHref}>
-            <ArrowLeft size={17} aria-hidden="true" /> Back to work
+            <ArrowLeft size={17} aria-hidden="true" /> Back to portfolio
           </a>
           <div className="case-title">
             <h1>{project.title}</h1>

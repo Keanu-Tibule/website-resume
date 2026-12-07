@@ -50,6 +50,17 @@ server-side Supabase service role, apply
 direct public inserts. If the initial schema was applied manually, apply only
 the new migration after verifying the existing schema.
 
+### Security release prerequisites
+
+- `ADMIN_SESSION_SECRET` must be a dedicated, random secret of at least 32 characters.
+  The OTP hardening changes the session signature, so existing admins sign in again once.
+- Apply `20261207222008_harden_portfolio_requests.sql` before deploying the version
+  that uses it. It adds service-role-only access to OTP and request rate limits;
+  the app fails closed without it. Confirm the target database first: Preview
+  and Production can share a project. Do not rerun the initial schema migration.
+- Run `bun run test:security` with Node 24. Follow the
+  [portfolio release skill](.agents/skills/portfolio-release-check/SKILL.md) for the live checks.
+
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/deployment) for more details.

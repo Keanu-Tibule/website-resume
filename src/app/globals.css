@@ -122,27 +122,4 @@ body {
   .section-pad {
     padding-block: clamp(5rem, 9vw, 9rem);
   }
-
-  .mode-kinetic {
-    color-scheme: dark;
-    --surface: 5 8 15;
-    --surface-strong: 11 16 27;
-    --text: 244 248 255;
-    --muted: 151 164 184;
-    --line: 41 54 78;
-    --accent: 56 189 248;
-    --accent-2: 255 122 69;
-    --accent-3: 214 255 98;
-  }
-
-  .mode-studio {
-    --surface: 250 246 239;
-    --surface-strong: 255 253 249;
-    --text: 37 31 28;
-    --muted: 117 103 91;
-    --line: 229 219 205;
-    --accent: 204 115 81;
-    --accent-2: 59 130 246;
-    --accent-3: 111 173 142;
-  }
 }

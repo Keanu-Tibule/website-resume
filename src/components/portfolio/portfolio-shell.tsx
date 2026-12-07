@@ -1,174 +1,234 @@
 "use client";
 
-import useEmblaCarousel from "embla-carousel-react";
 import {
   ArrowRight,
-  BriefcaseBusiness,
+  ArrowUpRight,
   Check,
+  ChevronDown,
+  Download,
   Github,
-  Layers3,
   Linkedin,
   Lock,
   Loader2,
   Mail,
+  MapPin,
   Send,
-  Sparkles,
-  SunMedium,
-  WandSparkles,
 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
+import { BrutalistCover, BrutalistIndex, GlassShowcase } from "@/components/portfolio/portfolio-editions";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Turnstile, type TurnstileHandle } from "@/components/ui/turnstile";
+import { caseStudyHref, defaultVisualMode, parseVisualMode, visualModeStorageKey } from "@/lib/portfolio-theme";
 import type { PortfolioData, Project, VisualMode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const modes = [
-  {
-    id: "editorial",
-    label: "Editorial Glassfolio",
-    description: "Airy, polished, recruiter-friendly, and calm.",
-    icon: Sparkles,
-  },
-  {
-    id: "kinetic",
-    label: "Dark Kinetic Tech",
-    description: "Darker, sharper, animated, and more experimental.",
-    icon: WandSparkles,
-  },
-  {
-    id: "studio",
-    label: "Warm Minimal Studio",
-    description: "Soft, personal, rounded, and approachable.",
-    icon: SunMedium,
-  },
+  { id: "studio", label: "Minimalist", description: "Warm tones, a personal introduction, and room to read." },
+  { id: "kinetic", label: "Brutalism", description: "A monochrome cover and an expandable project index." },
+  { id: "editorial", label: "Glassmorphism", description: "A glass-lit opening with an interactive project showcase." },
 ] as const;
 
-const copy = {
-  editorial: {
-    eyebrow: "Frontend portfolio, tuned for clarity",
-    hero:
-      "A polished resume site for UI craft, modern web work, and case studies that tell the story behind the build.",
-    cta: "View the work",
-  },
-  kinetic: {
-    eyebrow: "Interface energy, controlled",
-    hero:
-      "I like interfaces that move with intent: responsive, expressive, fast, and still easy on the eyes.",
-    cta: "Enter the build",
-  },
-  studio: {
-    eyebrow: "Thoughtful web work with a human edge",
-    hero:
-      "Soft visuals, useful systems, and practical frontend work for teams that care how things feel.",
-    cta: "Meet Keanu",
-  },
+const sectionLabels = {
+  work: "Work",
+  stack: "Skills",
+  story: "Experience",
+  proof: "Credentials",
+  contact: "Contact",
+} as const;
+
+const sectionOrder: Record<VisualMode, readonly (keyof typeof sectionLabels)[]> = {
+  studio: ["work", "story", "stack", "proof", "contact"],
+  kinetic: ["work", "story", "stack", "proof", "contact"],
+  editorial: ["work", "story", "stack", "proof", "contact"],
 };
 
 export function PortfolioShell({ data }: { data: PortfolioData }) {
-  const [mode, setMode] = useState<VisualMode>("editorial");
+  const [mode, setMode] = useState<VisualMode>(defaultVisualMode);
   const [showChooser, setShowChooser] = useState(false);
-  const reducedMotion = useReducedMotion();
+  const activeTransition = useRef<ViewTransition | null>(null);
+  const portfolio = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("keanu-visual-mode") as VisualMode | null;
-    const seen = window.localStorage.getItem("keanu-mode-chooser-seen");
+    const shell = portfolio.current;
+    const nav = header.current;
+    if (!shell || !nav) return;
 
-    queueMicrotask(() => {
-      if (saved && modes.some((item) => item.id === saved)) {
-        setMode(saved);
-      }
-
-      setShowChooser(!seen);
-    });
+    const syncHeight = () => shell.style.setProperty("--portfolio-header-height", `${nav.offsetHeight}px`);
+    syncHeight();
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(nav);
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", mode === "kinetic");
-    document.body.classList.remove("mode-kinetic", "mode-studio");
-    document.body.classList.add(`mode-${mode}`);
-  }, [mode]);
+    const incoming = parseVisualMode(new URLSearchParams(window.location.search).get("theme"));
+    const anchor = window.location.hash.slice(1);
+    let saved: VisualMode | undefined;
+    let seen = false;
+    try {
+      saved = parseVisualMode(window.localStorage.getItem(visualModeStorageKey));
+      seen = window.localStorage.getItem("keanu-mode-chooser-seen") === "true";
+    } catch {
+      // The default theme works when local storage is unavailable.
+    }
+    queueMicrotask(() => {
+      const preferredMode = incoming ?? saved ?? defaultVisualMode;
+      if (anchor) {
+        flushSync(() => setMode(preferredMode));
+        document.getElementById(anchor)?.scrollIntoView({ behavior: "instant" });
+      } else {
+        setMode(preferredMode);
+        setShowChooser(!seen && !incoming);
+      }
+    });
+  }, []);
 
   function selectMode(nextMode: VisualMode) {
-    setMode(nextMode);
-    window.localStorage.setItem("keanu-visual-mode", nextMode);
-    window.localStorage.setItem("keanu-mode-chooser-seen", "true");
     setShowChooser(false);
+    try {
+      window.localStorage.setItem(visualModeStorageKey, nextMode);
+      window.localStorage.setItem("keanu-mode-chooser-seen", "true");
+    } catch {
+      // Keep switching available even without persistent storage.
+    }
+    if (nextMode === mode && !activeTransition.current) return;
+
+    activeTransition.current?.skipTransition();
+
+    const updateMode = () => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("theme")) url.searchParams.set("theme", nextMode);
+      url.hash = "";
+      if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+      flushSync(() => setMode(nextMode));
+      window.scrollTo({ top: 0, behavior: "instant" });
+    };
+
+    if (!document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      updateMode();
+      return;
+    }
+
+    const transition = document.startViewTransition(updateMode);
+    activeTransition.current = transition;
+    void transition.finished.catch(() => {}).finally(() => {
+      if (activeTransition.current === transition) activeTransition.current = null;
+    });
   }
 
-  const featuredProjects = useMemo(
-    () => data.projects.filter((project) => project.featured),
-    [data.projects],
-  );
+  const featured = data.projects.filter((project) => project.featured);
+  const projects = featured.length ? featured : data.projects;
 
   return (
-    <main className={cn("min-h-screen overflow-hidden", mode === "kinetic" && "bg-slate-950 text-white")}>
-      <SiteNav mode={mode} onModeChange={selectMode} />
+    <div ref={portfolio} className={`portfolio mode-${mode}`} data-theme={mode}>
+      <SiteNav headerRef={header} name={data.profile.name} mode={mode} onModeChange={selectMode} />
       <ModeChooser open={showChooser} onSelect={selectMode} onSkip={() => selectMode(mode)} />
-      <Hero data={data} mode={mode} reducedMotion={Boolean(reducedMotion)} />
-      <WorkSection projects={featuredProjects} mode={mode} />
-      <SkillsSection data={data} mode={mode} />
-      <TimelineSection data={data} mode={mode} />
-      <ProofSection data={data} mode={mode} />
-      <ContactSection data={data} mode={mode} />
-    </main>
+      <main>
+        {mode === "kinetic" ? (
+          <>
+            <BrutalistCover profile={data.profile} />
+            <BrutalistIndex projects={projects} />
+            <TimelineSection data={data} />
+            <div className="brutal-records">
+              <SkillsSection data={data} />
+              <ProofSection data={data} />
+            </div>
+          </>
+        ) : mode === "editorial" ? (
+          <>
+            <GlassShowcase profile={data.profile} projects={projects} />
+            <div className="glass-dossier portfolio-container">
+              <TimelineSection data={data} />
+              <SkillsSection data={data} />
+            </div>
+            <ProofSection data={data} />
+          </>
+        ) : (
+          <>
+            <StudioHero profile={data.profile} />
+            <WorkSection projects={projects} />
+            <div className="studio-resume portfolio-container">
+              <TimelineSection data={data} />
+              <SkillsSection data={data} />
+            </div>
+            <ProofSection data={data} />
+          </>
+        )}
+        <ContactSection data={data} mode={mode} />
+      </main>
+    </div>
   );
 }
 
 function SiteNav({
+  headerRef,
+  name,
   mode,
   onModeChange,
 }: {
+  headerRef: React.Ref<HTMLElement>;
+  name: string;
   mode: VisualMode;
   onModeChange: (mode: VisualMode) => void;
 }) {
+  const dropdown = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !dropdown.current?.contains(event.target)) {
+        dropdown.current?.removeAttribute("open");
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
+
   return (
-    <header className="fixed inset-x-0 top-4 z-40 px-4">
-      <nav className="glass-panel mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-full px-3 py-2">
-        <a className="flex items-center gap-2 pl-2 font-display text-sm font-bold" href="#home">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[rgb(var(--text))] text-[rgb(var(--surface))]">
-            K
-          </span>
-          <span className="hidden sm:inline">Keanu Dane</span>
-        </a>
-        <div className="hidden items-center gap-1 text-sm text-[rgb(var(--muted))] md:flex">
-          {["work", "stack", "story", "proof", "contact"].map((item) => (
-            <a
-              key={item}
-              href={`#${item}`}
-              className="rounded-full px-3 py-2 capitalize transition hover:bg-[rgb(var(--surface-strong)/0.7)] hover:text-[rgb(var(--text))]"
-            >
-              {item}
-            </a>
+    <header ref={headerRef} className="portfolio-header">
+      <nav className="portfolio-nav" aria-label="Portfolio">
+        <a className="portfolio-brand" href="#home" aria-label={`${name}, home`}>{name.split(" ")[0]}</a>
+        <div className="portfolio-nav-links">
+          {sectionOrder[mode].map((id) => (
+            <a key={id} href={`#${id}`}>{sectionLabels[id]}</a>
           ))}
         </div>
-        <div className="flex items-center gap-1">
-          <Button asChild size="icon" variant="secondary">
-            <Link href="/admin" aria-label="Open admin">
-              <Lock className="h-4 w-4" />
-            </Link>
-          </Button>
-          {modes.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-label={`Switch to ${item.label}`}
-                className={cn(
-                  "flex h-9 w-9 items-center justify-center rounded-full text-[rgb(var(--muted))] transition hover:bg-[rgb(var(--surface-strong)/0.7)] hover:text-[rgb(var(--text))]",
-                  mode === item.id && "bg-[rgb(var(--text))] text-[rgb(var(--surface))]",
-                )}
-                onClick={() => onModeChange(item.id)}
-              >
-                <Icon className="h-4 w-4" />
-              </button>
-            );
-          })}
+        <div className="portfolio-nav-actions">
+          <details
+            ref={dropdown}
+            className="theme-dropdown"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && event.currentTarget.open) {
+                event.currentTarget.open = false;
+                trigger.current?.focus({ preventScroll: true });
+              }
+            }}
+          >
+            <summary ref={trigger}>Bored of this Theme? <ChevronDown size={15} aria-hidden="true" /></summary>
+            <div className="theme-options" role="group" aria-label="Portfolio theme">
+              {modes.map(({ id, label }) => (
+                <button key={id} type="button" aria-pressed={mode === id} onClick={() => {
+                  dropdown.current?.removeAttribute("open");
+                  trigger.current?.focus({ preventScroll: true });
+                  onModeChange(id);
+                }}>
+                  {label}
+                  {mode === id && <Check size={16} aria-hidden="true" />}
+                </button>
+              ))}
+            </div>
+          </details>
+          <Link className="portfolio-admin-link" href="/admin" aria-label="Open admin" title="Open admin">
+            <Lock size={17} aria-hidden="true" />
+          </Link>
         </div>
       </nav>
     </header>
@@ -184,239 +244,114 @@ function ModeChooser({
   onSelect: (mode: VisualMode) => void;
   onSkip: () => void;
 }) {
-  if (!open) {
-    return null;
-  }
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (open && element && !element.open) element.showModal();
+    if (!open && element?.open) element.close();
+  }, [open]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xl">
-      <motion.div
-        initial={{ opacity: 0, y: 18, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        className="w-full max-w-4xl rounded-[2rem] border border-white/45 bg-white/90 p-5 text-ink shadow-2xl"
-      >
-        <div className="mb-6 flex items-start justify-between gap-4">
-          <div>
-            <p className="mb-2 text-sm font-semibold uppercase tracking-[0.28em] text-slate-500">
-              First impression
-            </p>
-            <h2 className="font-display text-3xl font-black tracking-tight md:text-5xl">
-              How would you like to meet Keanu?
-            </h2>
-          </div>
-          <button
-            className="rounded-full px-4 py-2 text-sm font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
-            onClick={onSkip}
-            type="button"
-          >
-            Skip
+    <dialog ref={dialog} className="theme-chooser" aria-labelledby="theme-chooser-title" onCancel={(event) => {
+      event.preventDefault();
+      onSkip();
+    }}>
+      <h2 id="theme-chooser-title">How would you like to meet Keanu?</h2>
+      <div className="theme-chooser-options">
+        {modes.map(({ id, label, description }) => (
+          <button className={`theme-choice choice-${id}`} key={id} type="button" onClick={() => onSelect(id)}>
+            <span className="theme-swatch" aria-hidden="true"><i /><i /><i /></span>
+            <strong>{label}</strong>
+            <span>{description}</span>
           </button>
-        </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          {modes.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelect(item.id)}
-                className="group rounded-[1.5rem] border border-slate-200 bg-white p-5 text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-slate-900 hover:shadow-xl"
-              >
-                <Icon className="mb-8 h-6 w-6 text-slate-900 transition group-hover:rotate-6" />
-                <h3 className="font-display text-xl font-black">{item.label}</h3>
-                <p className="mt-2 text-sm leading-6 text-slate-600">{item.description}</p>
-              </button>
-            );
-          })}
-        </div>
-      </motion.div>
+        ))}
+      </div>
+      <button className="theme-skip" type="button" onClick={onSkip}>Skip</button>
+    </dialog>
+  );
+}
+
+function HeroActions({ resumeHref }: { resumeHref: string }) {
+  return (
+    <div className="hero-actions">
+      <a className="portfolio-cta" href="#work">View my work <ArrowRight size={17} aria-hidden="true" /></a>
+      <a className="portfolio-cta portfolio-cta-secondary" href={resumeHref} target="_blank" rel="noreferrer">
+        <Download size={17} aria-hidden="true" /> Download resume
+      </a>
     </div>
   );
 }
 
-function Hero({
-  data,
-  mode,
-  reducedMotion,
-}: {
-  data: PortfolioData;
-  mode: VisualMode;
-  reducedMotion: boolean;
-}) {
-  const modeCopy = copy[mode];
-
+function StudioHero({ profile }: { profile: PortfolioData["profile"] }) {
   return (
-    <section id="home" className="relative flex min-h-screen items-center px-4 pb-16 pt-28">
-      <div className="absolute inset-0 -z-10 bg-fine-grid bg-[length:44px_44px]" />
-      <div className="mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr]">
-        <motion.div
-          initial={reducedMotion ? false : { opacity: 0, y: 24 }}
-          animate={reducedMotion ? undefined : { opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, ease: "easeOut" }}
-          className={cn(mode === "kinetic" && "lg:order-2")}
-        >
-          <p className="mb-5 inline-flex rounded-full border border-[rgb(var(--line))] bg-[rgb(var(--surface-strong)/0.7)] px-4 py-2 text-sm font-semibold text-[rgb(var(--muted))]">
-            {modeCopy.eyebrow}
-          </p>
-          <h1 className="max-w-4xl text-balance font-display text-5xl font-black tracking-tight md:text-7xl lg:text-8xl">
-            {data.profile.name}
-          </h1>
-          <p className="mt-6 max-w-2xl text-balance text-xl leading-8 text-[rgb(var(--muted))] md:text-2xl">
-            {modeCopy.hero}
-          </p>
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Button asChild size="lg">
-              <a href="#work">
-                {modeCopy.cta}
-                <ArrowRight className="h-4 w-4" />
-              </a>
-            </Button>
-            <Button asChild size="lg" variant="secondary">
-              <a href={data.profile.resumeHref} target="_blank">
-                Download resume
-              </a>
-            </Button>
+    <section id="home" className="studio-hero portfolio-container">
+      <div className="studio-copy">
+        <h1>{profile.name}</h1>
+        <p className="hero-role">{profile.role}</p>
+        <p className="hero-intro">{profile.intro}</p>
+        <HeroActions resumeHref={profile.resumeHref} />
+      </div>
+      <figure className="studio-portrait">
+        <Image src={profile.avatar.src} alt={profile.avatar.alt} width={480} height={560} priority sizes="(min-width: 768px) 280px, 85vw" />
+        {profile.location && <figcaption><MapPin size={14} aria-hidden="true" />{profile.location}</figcaption>}
+      </figure>
+      {profile.availability && <p className="studio-availability">{profile.availability}</p>}
+    </section>
+  );
+}
+
+function WorkSection({ projects }: { projects: Project[] }) {
+  return (
+    <section id="work" className="portfolio-section">
+      <div className="portfolio-container">
+        <h2 className="portfolio-heading">Selected work</h2>
+        {projects.length ? (
+          <div className="portfolio-projects">
+            {projects.map((project, index) => <ProjectCard key={project.slug} project={project} lead={index === 0} />)}
           </div>
-        </motion.div>
-        <HeroVisual data={data} mode={mode} />
+        ) : <p className="portfolio-muted">New projects will appear here.</p>}
       </div>
     </section>
   );
 }
 
-function HeroVisual({ data, mode }: { data: PortfolioData; mode: VisualMode }) {
-  if (mode === "kinetic") {
-    return (
-      <Card className="overflow-hidden bg-slate-950/82 p-4 text-white">
-        <div className="rounded-[1.35rem] border border-sky-300/20 bg-slate-900 p-4">
-          <div className="mb-8 flex gap-2">
-            <span className="h-3 w-3 rounded-full bg-rose-400" />
-            <span className="h-3 w-3 rounded-full bg-amber-300" />
-            <span className="h-3 w-3 rounded-full bg-lime-300" />
-          </div>
-          <p className="font-mono text-sm text-sky-200">portfolio.mode()</p>
-          <h2 className="mt-4 font-display text-5xl font-black tracking-tight">
-            UI that moves with purpose.
-          </h2>
-          <div className="mt-10 grid gap-3">
-            {["responsive", "cms-backed", "animated", "case-study-ready"].map((item) => (
-              <div
-                key={item}
-                className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-4"
-              >
-                <span>{item}</span>
-                <Check className="h-4 w-4 text-citrus" />
-              </div>
-            ))}
-          </div>
-        </div>
-      </Card>
-    );
-  }
+function ProjectCard({ project, lead }: { project: Project; lead: boolean }) {
+  const cover = lead ? (project.images[1] ?? project.images[0]) : project.images[0];
+  const href = caseStudyHref(project.slug, "studio");
 
   return (
-    <Card className={cn("relative overflow-hidden p-4", mode === "studio" && "rotate-[-1deg]")}>
-      <Image
-        src={data.profile.avatar.src}
-        alt={data.profile.avatar.alt}
-        width={760}
-        height={900}
-        priority
-        className="aspect-[4/5] w-full rounded-[1.35rem] object-cover"
-      />
-      <div className="absolute bottom-7 left-7 right-7 rounded-[1.25rem] border border-white/55 bg-white/78 p-4 text-ink shadow-soft backdrop-blur-xl">
-        <p className="text-sm font-semibold text-slate-500">{data.profile.availability}</p>
-        <p className="mt-1 font-display text-2xl font-black">{data.profile.role}</p>
-      </div>
-    </Card>
-  );
-}
-
-function WorkSection({ projects, mode }: { projects: Project[]; mode: VisualMode }) {
-  const [emblaRef] = useEmblaCarousel({ loop: true, align: "start" });
-
-  return (
-    <section id="work" className="section-pad px-4">
-      <div className="mx-auto max-w-6xl">
-        <SectionHeading
-          eyebrow="Selected work"
-          title="Case studies that show the thinking, not just the screenshot."
-        />
-        <div className={cn("mt-10", mode === "kinetic" ? "overflow-hidden" : "grid gap-5 md:grid-cols-2")}>
-          {mode === "kinetic" ? (
-            <div ref={emblaRef}>
-              <div className="flex gap-5">
-                {projects.map((project) => (
-                  <ProjectCard key={project.slug} project={project} className="min-w-0 flex-[0_0_86%] md:flex-[0_0_52%]" />
-                ))}
-              </div>
-            </div>
-          ) : (
-            projects.map((project) => <ProjectCard key={project.slug} project={project} />)
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function ProjectCard({ project, className }: { project: Project; className?: string }) {
-  return (
-    <Card className={cn("group flex min-h-[430px] flex-col justify-between overflow-hidden transition duration-300 hover:-translate-y-1 hover:shadow-glow", className)}>
-      <div>
-        <div className="mb-5 flex items-center justify-between gap-3">
-          <span className="rounded-full bg-[rgb(var(--accent)/0.12)] px-3 py-1 text-xs font-bold uppercase tracking-[0.22em] text-[rgb(var(--accent))]">
-            {project.eyebrow}
-          </span>
-          {project.status === "anonymized" && (
-            <span className="rounded-full border border-[rgb(var(--line))] px-3 py-1 text-xs font-semibold text-[rgb(var(--muted))]">
-              Confidential-safe
-            </span>
-          )}
-        </div>
-        {project.images[0] ? (
-          <Image
-            src={project.images[0].src}
-            alt={project.images[0].alt}
-            width={900}
-            height={520}
-            className="mb-6 aspect-[16/9] w-full rounded-[1.2rem] object-cover"
-          />
-        ) : (
-          <div className="mb-6 flex aspect-[16/9] items-center justify-center rounded-[1.2rem] border border-[rgb(var(--line))] bg-[rgb(var(--surface)/0.6)]">
-            <Layers3 className="h-10 w-10 text-[rgb(var(--accent))]" />
-          </div>
-        )}
-        <h3 className="font-display text-3xl font-black tracking-tight">{project.title}</h3>
-        <p className="mt-4 leading-7 text-[rgb(var(--muted))]">{project.summary}</p>
-      </div>
-      <Button asChild className="mt-8 self-start" variant="secondary">
-        <Link href={`/projects/${project.slug}`}>
-          Open case study
-          <ArrowRight className="h-4 w-4" />
+    <article className={cn("portfolio-project", lead && "studio-lead-project", !cover && "portfolio-project-text")}>
+      {cover && (
+        <Link href={href} className="portfolio-project-image" aria-label={`View ${project.title}`}>
+          <Image src={cover.src} alt={cover.alt} fill sizes={lead ? "(min-width: 1120px) 1040px, 95vw" : "(min-width: 768px) 180px, 95vw"} />
         </Link>
-      </Button>
-    </Card>
+      )}
+      <div className="portfolio-project-details">
+        <h3>{project.title}</h3>
+        <p className="portfolio-project-tag">{project.eyebrow}</p>
+        <p className="portfolio-muted">{project.summary}</p>
+        <Link href={href} className="portfolio-text-link">
+          Open case study <ArrowUpRight size={17} aria-hidden="true" />
+        </Link>
+      </div>
+    </article>
   );
 }
 
-function SkillsSection({ data }: { data: PortfolioData; mode: VisualMode }) {
+function SkillsSection({ data }: { data: PortfolioData }) {
   return (
-    <section id="stack" className="section-pad px-4">
-      <div className="mx-auto max-w-6xl">
-        <SectionHeading eyebrow="Stack" title="Tools grouped by the kind of work I want to do more of." />
-        <div className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+    <section id="stack" className="portfolio-section">
+      <div className="portfolio-container">
+        <h2 className="portfolio-heading">Skills</h2>
+        <div className="portfolio-skills">
           {data.skills.map((group) => (
-            <Card key={group.group} className="transition hover:-translate-y-1">
-              <h3 className="font-display text-2xl font-black">{group.group}</h3>
-              <div className="mt-5 flex flex-wrap gap-2">
-                {group.items.map((item) => (
-                  <span key={item} className="rounded-full bg-[rgb(var(--surface)/0.75)] px-3 py-1 text-sm font-semibold text-[rgb(var(--muted))]">
-                    {item}
-                  </span>
-                ))}
-              </div>
-            </Card>
+            <div key={group.group} className="portfolio-skill-group">
+              <h3>{group.group}</h3>
+              <ul>
+                {group.items.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}
+              </ul>
+            </div>
           ))}
         </div>
       </div>
@@ -424,20 +359,21 @@ function SkillsSection({ data }: { data: PortfolioData; mode: VisualMode }) {
   );
 }
 
-function TimelineSection({ data }: { data: PortfolioData; mode: VisualMode }) {
+function TimelineSection({ data }: { data: PortfolioData }) {
   return (
-    <section id="story" className="section-pad px-4">
-      <div className="mx-auto max-w-6xl">
-        <SectionHeading eyebrow="Story" title="A practical path through school, internships, and real work." />
-        <div className="mt-10 grid gap-5 lg:grid-cols-3">
+    <section id="story" className="portfolio-section">
+      <div className="portfolio-container">
+        <h2 className="portfolio-heading">Experience</h2>
+        <div className="portfolio-timeline">
           {data.experience.map((item) => (
-            <Card key={`${item.title}-${item.date}`}>
-              <BriefcaseBusiness className="mb-6 h-6 w-6 text-[rgb(var(--accent))]" />
-              <p className="text-sm font-semibold text-[rgb(var(--muted))]">{item.date}</p>
-              <h3 className="mt-3 font-display text-2xl font-black">{item.title}</h3>
-              <p className="mt-1 font-semibold">{item.organization}</p>
-              <p className="mt-4 leading-7 text-[rgb(var(--muted))]">{item.description}</p>
-            </Card>
+            <article key={`${item.title}-${item.date}`} className="portfolio-timeline-item">
+              <p className="portfolio-muted tabular-nums">{item.date}</p>
+              <div>
+                <h3>{item.title}</h3>
+                <p className="portfolio-timeline-organization">{item.organization}</p>
+                <p className="portfolio-muted">{item.description}</p>
+              </div>
+            </article>
           ))}
         </div>
       </div>
@@ -445,36 +381,28 @@ function TimelineSection({ data }: { data: PortfolioData; mode: VisualMode }) {
   );
 }
 
-function ProofSection({ data }: { data: PortfolioData; mode: VisualMode }) {
+function ProofSection({ data }: { data: PortfolioData }) {
   return (
-    <section id="proof" className="section-pad px-4">
-      <div className="mx-auto max-w-6xl">
-        <SectionHeading eyebrow="Proof" title="Certificates, awards, and signals that support the story." />
-        <div className="mt-10 grid gap-5 md:grid-cols-2">
-          <div className="grid gap-4">
+    <section id="proof" className="portfolio-section">
+      <div className="portfolio-container">
+        <h2 className="portfolio-heading">Credentials</h2>
+        <div className="portfolio-credentials">
+          <div className="portfolio-awards">
             {data.achievements.map((item) => (
-              <Card key={item.title} className="p-5">
-                <p className="text-sm font-semibold text-[rgb(var(--muted))]">{item.date}</p>
-                <h3 className="mt-2 font-display text-2xl font-black">{item.title}</h3>
-                <p className="mt-2 text-[rgb(var(--muted))]">{item.description}</p>
-              </Card>
+              <article key={item.title}>
+                <p className="portfolio-muted tabular-nums">{item.date}</p>
+                <h3>{item.title}</h3>
+                <p className="portfolio-muted">{item.description}</p>
+              </article>
             ))}
           </div>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="portfolio-certificates">
             {data.certificates.slice(0, 4).map((cert) => (
-              <Card key={cert.title} className="overflow-hidden p-2">
-                <Image
-                  src={cert.image.src}
-                  alt={cert.image.alt}
-                  width={500}
-                  height={360}
-                  className="aspect-[4/3] rounded-[1rem] object-cover"
-                />
-                <div className="p-3">
-                  <h3 className="text-sm font-bold">{cert.title}</h3>
-                  <p className="text-xs text-[rgb(var(--muted))]">{cert.issuer}</p>
-                </div>
-              </Card>
+              <article key={cert.title}>
+                <Image src={cert.image.src} alt={cert.image.alt} width={500} height={360} sizes="(min-width: 768px) 280px, 46vw" />
+                <h3>{cert.title}</h3>
+                <p className="portfolio-muted">{cert.issuer}</p>
+              </article>
             ))}
           </div>
         </div>
@@ -538,11 +466,11 @@ function ContactSection({ data, mode }: { data: PortfolioData; mode: VisualMode 
   }
 
   return (
-    <section id="contact" className="section-pad px-4 pb-12">
-      <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+    <section id="contact" className="portfolio-section">
+      <div className="portfolio-container portfolio-contact">
         <div>
-          <SectionHeading eyebrow="Contact" title="A simple way to start the conversation." />
-          <p className="mt-6 max-w-xl leading-8 text-[rgb(var(--muted))]">
+          <h2 className="portfolio-heading">Get in touch</h2>
+          <p className="mt-4 max-w-xl leading-7 portfolio-muted">
             {data.profile.bio}
           </p>
           <div className="mt-8 flex gap-3">
@@ -563,7 +491,7 @@ function ContactSection({ data, mode }: { data: PortfolioData; mode: VisualMode 
             </Button>
           </div>
         </div>
-        <Card>
+        <div className="portfolio-contact-form">
           <form className="grid gap-4" onSubmit={onSubmit}>
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="Name" name="name" required />
@@ -572,26 +500,26 @@ function ContactSection({ data, mode }: { data: PortfolioData; mode: VisualMode 
             <Field label="Subject" name="subject" required />
             <label className="grid gap-2 text-sm font-semibold">
               Message
-              <textarea name="message" required rows={6} className="rounded-[1.25rem] border border-[rgb(var(--line))] bg-[rgb(var(--surface-strong)/0.82)] px-4 py-3 font-normal outline-none transition focus:border-[rgb(var(--accent))]" />
+              <textarea name="message" required rows={6} className="portfolio-field" />
             </label>
             <input type="hidden" name="cf-turnstile-response" value={challengeToken} />
             <Turnstile
               ref={challenge}
               action="contact"
-              theme={mode === "kinetic" ? "dark" : "light"}
+              theme={mode === "editorial" ? "dark" : "light"}
               onToken={setChallengeToken}
             />
-            <Button type="submit" disabled={state === "sending" || !challengeToken}>
+            <Button className="portfolio-cta shadow-none hover:shadow-none" type="submit" disabled={state === "sending" || !challengeToken}>
               {state === "sending" && <Loader2 className="h-4 w-4 animate-spin" />}
               {state === "sending" ? "Sending..." : "Send message"}
               {state !== "sending" && <Send className="h-4 w-4" />}
             </Button>
           </form>
-        </Card>
+        </div>
       </div>
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 max-w-sm rounded-2xl border px-4 py-3 text-sm font-semibold shadow-soft backdrop-blur-xl ${
+          className={`fixed bottom-5 left-5 right-5 z-50 max-w-sm rounded-lg border px-4 py-3 text-sm font-semibold shadow-soft backdrop-blur-xl sm:left-auto ${
             toast.ok
               ? "border-emerald-300 bg-emerald-50/95 text-emerald-800"
               : "border-red-300 bg-red-50/95 text-red-800"
@@ -601,8 +529,9 @@ function ContactSection({ data, mode }: { data: PortfolioData; mode: VisualMode 
           {toast.message}
         </div>
       )}
-      <footer className="mx-auto mt-16 max-w-6xl border-t border-[rgb(var(--line))] pt-6 text-sm text-[rgb(var(--muted))]">
-        Built as a living resume system. Free-tier friendly by design.
+      <footer className="portfolio-container portfolio-footer">
+        <span>{data.profile.name}</span>
+        <a href="#home" className="portfolio-text-link">Back to top</a>
       </footer>
     </section>
   );
@@ -622,20 +551,7 @@ function Field({
   return (
     <label className="grid gap-2 text-sm font-semibold">
       {label}
-      <input name={name} type={type} required={required} className="h-12 rounded-full border border-[rgb(var(--line))] bg-[rgb(var(--surface-strong)/0.82)] px-4 font-normal outline-none transition focus:border-[rgb(var(--accent))]" />
+      <input name={name} type={type} required={required} className="portfolio-field" />
     </label>
-  );
-}
-
-function SectionHeading({ eyebrow, title }: { eyebrow: string; title: string }) {
-  return (
-    <div className="max-w-3xl">
-      <p className="mb-3 text-sm font-black uppercase tracking-[0.32em] text-[rgb(var(--accent))]">
-        {eyebrow}
-      </p>
-      <h2 className="text-balance font-display text-4xl font-black tracking-tight md:text-6xl">
-        {title}
-      </h2>
-    </div>
   );
 }
